@@ -38,4 +38,6 @@ pnpm build
 
 ## 许可
 
-项目自有代码采用 [PolyForm Noncommercial 1.0.0](LICENSE)。第三方依赖和随附字体保留各自的许可，字体许可见 [Noto Serif SC](public/studio/NotoSerifSC-OFL.txt)。
+项目自有代码采用 [PolyForm Noncommercial 1.0.0](LICENSE)。如需超出该许可范围的商业使用，请联系 [项目作者](https://github.com/Xabsurd) 洽谈购买商业授权。授权范围以另行签订的书面协议为准。
+
+第三方依赖和随附字体适用各自的许可，字体许可见 [Noto Serif SC](public/studio/NotoSerifSC-OFL.txt)。
