@@ -59,7 +59,6 @@ export async function callUserLLM(
         apiKey: config.apiKey.trim(),
         model: config.model.trim(),
         messages,
-        temperature,
         maxTokens,
         signal: controller.signal,
       });
@@ -212,7 +211,6 @@ async function callAnthropic(params: {
   apiKey: string;
   model: string;
   messages: LLMChatMessage[];
-  temperature: number;
   maxTokens: number;
   signal: AbortSignal;
 }): Promise<LLMCallResponse> {
@@ -237,9 +235,9 @@ async function callAnthropic(params: {
       "anthropic-version": "2023-06-01",
     },
     body: JSON.stringify({
+      // Anthropic Messages rejects sampling controls on newer Claude models.
       model: params.model,
       max_tokens: params.maxTokens,
-      temperature: params.temperature,
       ...(systemParts.length > 0 ? { system: systemParts.join("\n\n") } : {}),
       messages:
         nonSystem.length > 0

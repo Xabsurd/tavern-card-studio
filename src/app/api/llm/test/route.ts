@@ -24,9 +24,16 @@ export async function POST(req: Request) {
         { role: "user", content: "Reply with OK" },
       ],
       temperature: 0,
-      maxTokens: 256,
+      maxTokens: body.config.provider === "anthropic" ? 1024 : 256,
       timeoutMs: 25000,
     });
+
+    if (!res.content.trim()) {
+      return NextResponse.json(
+        { ok: false, error: "模型未返回可用的文字回复，请重试或切换模型。" },
+        { status: 422 },
+      );
+    }
 
     return NextResponse.json({
       ok: true,
