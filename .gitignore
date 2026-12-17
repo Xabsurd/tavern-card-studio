@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Next.js
+.next/
+out/
+build/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+llm.local.json
+*.local.json
+
+# Testing & logs
+coverage/
+*.log
+.DS_Store
+
+# Private evaluation cards and recordings
+*九霄修仙录*
+*学院都市*
+*r18cg*
+*r18*
+private-samples/
+local-samples/
+recordings/
+*.mp4
+*.webm
