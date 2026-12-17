@@ -65,6 +65,10 @@ export function friendlyError(error: unknown, fallback: string) {
     return "连接失败，请检查网络和模型地址。";
   if (/404|模型不存在/.test(msg))
     return "找不到模型，请检查模型名称和接口地址。";
+  if (/模型未返回有效的局部修改提案/.test(msg))
+    return "模型未能给出有效的修改方案，请换种方式描述重试。";
+  if (/修改对象与所选状态不符|颜色不可用|展示形式不可用|布局不可用/.test(msg))
+    return msg;
   return fallback;
 }
 

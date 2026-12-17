@@ -248,8 +248,9 @@ function renderWidgetBody(params: {
           widget.title,
         );
       const remaining = isRisk ? 1 - ratio : ratio;
-      const barColor =
-        remaining <= 0.22
+      const barColor = widget.config.accentOverride
+        ? widget.config.accentOverride
+        : remaining <= 0.22
           ? skin.palette.danger
           : remaining <= 0.45
             ? skin.palette.warning
@@ -321,8 +322,9 @@ function renderWidgetBody(params: {
       const maxIcons = Math.min(Math.max(widget.config.maxIcons ?? 5, 3), 10);
       const ratio = getNumericRatio(value, definition);
       const filled = Math.round(ratio * maxIcons);
-      const cellColor =
-        ratio <= 0.25
+      const cellColor = widget.config.accentOverride
+        ? widget.config.accentOverride
+        : ratio <= 0.25
           ? skin.palette.danger
           : ratio <= 0.5
             ? skin.palette.warning
@@ -390,18 +392,19 @@ function renderWidgetBody(params: {
 
     case "boolean-pill": {
       const truthy = Boolean(value);
+      const pillColor = widget.config.accentOverride || skin.palette.positive;
       return (
         <div className="inline-flex items-center gap-1.5 pt-0.5">
           <span
             className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium"
             style={{
               backgroundColor: truthy
-                ? skin.palette.accentSoft
+                ? widget.config.accentOverride
+                  ? widget.config.accentOverride + "22"
+                  : skin.palette.accentSoft
                 : skin.palette.canvasBg,
-              color: truthy
-                ? skin.palette.positive
-                : skin.palette.textSecondary,
-              border: `1px solid ${truthy ? skin.palette.positive + "55" : skin.palette.border}`,
+              color: truthy ? pillColor : skin.palette.textSecondary,
+              border: `1px solid ${truthy ? pillColor + "55" : skin.palette.border}`,
               borderRadius: skin.shape.pillRadius,
             }}
           >

@@ -1,4 +1,9 @@
-import { modelBase, modelFetch, providerError } from "./model-transport";
+import {
+  modelBase,
+  modelFetch,
+  providerError,
+  timeoutError,
+} from "./model-transport";
 import type { LLMConfig } from "@/types/work";
 
 export interface LLMChatMessage {
@@ -34,7 +39,7 @@ export async function callUserLLM(
     temperature = 0.5,
     maxTokens = 8192,
     jsonMode = false,
-    timeoutMs = 90000,
+    timeoutMs = 120000,
   } = options;
 
   if (!config?.apiKey?.trim()) {
@@ -76,9 +81,7 @@ export async function callUserLLM(
     });
   } catch (err) {
     if (err instanceof Error && err.name === "AbortError") {
-      throw new Error(
-        `模型接口请求超时（>${Math.round(timeoutMs / 1000)}s），请重试或切换响应更快的模型。`,
-      );
+      throw timeoutError(timeoutMs);
     }
     throw err;
   } finally {
@@ -162,19 +165,17 @@ async function callOpenAICompatible(params: {
     res = await doFetch(endpoint, false);
   }
 
-  // Fallback 2: If baseUrl omitted /v1 and got 404, try /v1/chat/completions
-  if (
-    !res.ok &&
-    res.status === 404 &&
+  // Fallback 2: If baseUrl omitted /v1 and got 404/405, try /v1/chat/completions
+  const canTryV1 =
     !params.baseUrl.endsWith("/v1") &&
-    !params.baseUrl.endsWith("/chat/completions")
-  ) {
+    !params.baseUrl.endsWith("/chat/completions");
+  if (!res.ok && (res.status === 404 || res.status === 405) && canTryV1) {
     res = await doFetch(`${params.baseUrl}/v1/chat/completions`, false);
   }
 
   if (!res.ok) throw providerError(res.status);
 
-  const data = (await res.json()) as {
+  type OpenAIChatPayload = {
     choices?: Array<{
       message?: {
         content?: unknown;
@@ -185,6 +186,17 @@ async function callOpenAICompatible(params: {
     model?: string;
     usage?: { prompt_tokens?: number; completion_tokens?: number };
   };
+
+  let data = (await res.json().catch(() => null)) as OpenAIChatPayload | null;
+  // Some relays (e.g. One-API / New-API) serve SPA HTML 200 on non-/v1 paths
+  if ((!data || typeof data !== "object") && canTryV1) {
+    res = await doFetch(`${params.baseUrl}/v1/chat/completions`, false);
+    if (!res.ok) throw providerError(res.status);
+    data = (await res.json().catch(() => null)) as OpenAIChatPayload | null;
+  }
+  if (!data || typeof data !== "object") {
+    throw new Error("模型服务返回了无法解析的响应，请检查中转站接口地址。");
+  }
 
   const msg = data.choices?.[0]?.message;
   let content = flattenContentField(msg?.content);
@@ -206,6 +218,56 @@ async function callOpenAICompatible(params: {
   };
 }
 
+export function normalizeAnthropicMessages(messages: LLMChatMessage[]): {
+  system?: string;
+  messages: Array<{ role: "user" | "assistant"; content: string }>;
+} {
+  const systemParts = messages
+    .filter((m) => m.role === "system")
+    .map((m) => m.content.trim())
+    .filter(Boolean);
+
+  const normalized: Array<{ role: "user" | "assistant"; content: string }> = [];
+  for (const m of messages) {
+    if (m.role !== "user" && m.role !== "assistant") continue;
+    const content = m.content.trim();
+    if (!content) continue;
+    const prev = normalized[normalized.length - 1];
+    if (prev && prev.role === m.role) {
+      prev.content = `${prev.content}\n\n${content}`;
+    } else {
+      normalized.push({ role: m.role, content });
+    }
+  }
+
+  if (normalized.length === 0) {
+    normalized.push({ role: "user", content: "请开始。" });
+  } else {
+    if (normalized[0].role === "assistant") {
+      normalized.unshift({ role: "user", content: "（故事开场）" });
+    }
+    if (normalized[normalized.length - 1].role === "assistant") {
+      normalized.push({ role: "user", content: "请继续。" });
+    }
+  }
+
+  return {
+    ...(systemParts.length > 0 ? { system: systemParts.join("\n\n") } : {}),
+    messages: normalized,
+  };
+}
+
+function resolveAnthropicMaxTokens(model: string, requested: number): number {
+  const lower = model.toLowerCase();
+  if (/^claude-3-(?:haiku|sonnet|opus)(?:$|-)/.test(lower)) {
+    return Math.min(requested, 4096);
+  }
+  if (/^claude-3-5-/.test(lower)) {
+    return Math.min(requested >= 2048 ? Math.max(requested, 4096) : requested, 8192);
+  }
+  return requested >= 2048 ? Math.max(requested, 4096) : requested;
+}
+
 async function callAnthropic(params: {
   baseUrl: string;
   apiKey: string;
@@ -220,32 +282,77 @@ async function callAnthropic(params: {
       ? `${params.baseUrl}/messages`
       : `${params.baseUrl}/v1/messages`;
 
-  const systemParts = params.messages
-    .filter((m) => m.role === "system")
-    .map((m) => m.content);
-  const nonSystem = params.messages
-    .filter((m) => m.role !== "system")
-    .map((m) => ({ role: m.role, content: m.content }));
+  const { system, messages } = normalizeAnthropicMessages(params.messages);
+  const maxTokens = resolveAnthropicMaxTokens(params.model, params.maxTokens);
 
-  const res = await modelFetch(endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-api-key": params.apiKey,
-      "anthropic-version": "2023-06-01",
-    },
-    body: JSON.stringify({
-      // Anthropic Messages rejects sampling controls on newer Claude models.
-      model: params.model,
-      max_tokens: params.maxTokens,
-      ...(systemParts.length > 0 ? { system: systemParts.join("\n\n") } : {}),
-      messages:
-        nonSystem.length > 0
-          ? nonSystem
-          : [{ role: "user", content: "请开始。" }],
-    }),
-    signal: params.signal,
+  const body = JSON.stringify({
+    // Anthropic Messages rejects sampling controls on newer Claude models.
+    model: params.model,
+    max_tokens: maxTokens,
+    ...(system ? { system } : {}),
+    messages,
   });
+
+  const doAnthropicFetch = async (
+    url: string,
+    authMode: "x-api-key" | "bearer",
+  ) => {
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await modelFetch(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(authMode === "bearer"
+              ? { Authorization: `Bearer ${params.apiKey}` }
+              : { "x-api-key": params.apiKey }),
+            "anthropic-version": "2023-06-01",
+          },
+          body,
+          signal: params.signal,
+        });
+      } catch (err) {
+        lastErr = err;
+        if (err instanceof Error && err.name === "AbortError") throw err;
+        if (attempt === 0) await new Promise((r) => setTimeout(r, 450));
+      }
+    }
+    throw lastErr;
+  };
+
+  const isOfficialAnthropic = params.baseUrl.startsWith(
+    "https://api.anthropic.com",
+  );
+  let res = await doAnthropicFetch(endpoint, "x-api-key");
+
+  // Some custom Anthropic relays expect Authorization: Bearer instead of x-api-key
+  if (
+    !res.ok &&
+    (res.status === 401 || res.status === 403) &&
+    !isOfficialAnthropic
+  ) {
+    const bearerRes = await doAnthropicFetch(endpoint, "bearer");
+    if (bearerRes.ok) res = bearerRes;
+  }
+
+  // Some custom Anthropic relays expose /messages directly without /v1
+  if (
+    !res.ok &&
+    (res.status === 404 || res.status === 405) &&
+    !isOfficialAnthropic &&
+    !params.baseUrl.endsWith("/v1") &&
+    !params.baseUrl.endsWith("/messages")
+  ) {
+    res = await doAnthropicFetch(`${params.baseUrl}/messages`, "x-api-key");
+    if (!res.ok && (res.status === 401 || res.status === 403)) {
+      const bearerRes = await doAnthropicFetch(
+        `${params.baseUrl}/messages`,
+        "bearer",
+      );
+      if (bearerRes.ok) res = bearerRes;
+    }
+  }
 
   if (!res.ok) throw providerError(res.status);
 

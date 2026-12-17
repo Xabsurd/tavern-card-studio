@@ -34,7 +34,7 @@ pnpm build
 
 测试覆盖公开 V2/V3 样本、20 轮状态更新、局部修改、撤回和导出回读。私有样本可通过环境变量 `STUDIO_SIMPLE_CARD` 和 `STUDIO_COMPLEX_CARD` 指定本机 JSON 路径，仓库内的通用测试可独立运行。
 
-生产模式下分析、生成和试玩需要连接模型。模型代理接受 [预置服务](src/lib/agent/providers.ts) 及服务器通过 `STUDIO_MODEL_BASE_URLS` 启用的 HTTPS 基础地址。使用逗号分隔完整地址，如需演示其他兼容服务可在部署环境添加。反向代理需转发同源 `POST /api/llm/*`，部署仅需源代码、构建配置与公开素材。
+生产模式下分析、生成和试玩需要连接模型。模型代理支持 [预置服务](src/lib/agent/providers.ts) 与自定义公网中转站地址，默认拦截本机、内网及云元数据等私有地址；如需限制为白名单模式，可通过环境变量 `STUDIO_MODEL_BASE_URLS`（逗号分隔的 HTTPS 基础地址）启用。反向代理需转发同源 `POST /api/llm/*`，部署仅需源代码、构建配置与公开素材。
 
 ## 许可
 

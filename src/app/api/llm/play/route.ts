@@ -128,7 +128,8 @@ ${stateSchemaSummary}${recallRule}
       .filter(
         (m) =>
           (m?.role === "user" || m?.role === "assistant") &&
-          typeof m.content === "string",
+          typeof m.content === "string" &&
+          m.content.trim().length > 0,
       )
       .map((m) => ({ role: m.role, content: m.content.slice(0, 900) }));
 
@@ -161,7 +162,7 @@ ${stateSchemaSummary}${recallRule}
       ],
       temperature: 0.2,
       maxTokens: 3072,
-      timeoutMs: 45000,
+      timeoutMs: 120000,
       jsonMode: true,
     });
     return NextResponse.json(parsePlaytestResponse(retry.content));

@@ -658,6 +658,36 @@ export function buildHeuristicPatchOperation(params: {
     summaryParts.push("设为视觉突出");
   }
 
+  const widgetHexMatch = text.match(/#[0-9a-fA-F]{6}\b/);
+  if (widgetHexMatch) {
+    configChanges.accentOverride = widgetHexMatch[0].toUpperCase();
+    summaryParts.push(`颜色改为 ${widgetHexMatch[0].toUpperCase()}`);
+  } else if (/黄|金/.test(text)) {
+    configChanges.accentOverride = "#EAB308";
+    summaryParts.push("颜色改为黄色");
+  } else if (/红|朱/.test(text)) {
+    configChanges.accentOverride = "#DC2626";
+    summaryParts.push("颜色改为红色");
+  } else if (/橙|橘/.test(text)) {
+    configChanges.accentOverride = "#EA580C";
+    summaryParts.push("颜色改为橙色");
+  } else if (/绿|翠/.test(text)) {
+    configChanges.accentOverride = "#16A34A";
+    summaryParts.push("颜色改为绿色");
+  } else if (/青/.test(text)) {
+    configChanges.accentOverride = "#0D9488";
+    summaryParts.push("颜色改为青色");
+  } else if (/蓝|靛/.test(text)) {
+    configChanges.accentOverride = "#2563EB";
+    summaryParts.push("颜色改为蓝色");
+  } else if (/紫/.test(text)) {
+    configChanges.accentOverride = "#9333EA";
+    summaryParts.push("颜色改为紫色");
+  } else if (/粉|玫/.test(text)) {
+    configChanges.accentOverride = "#DB2777";
+    summaryParts.push("颜色改为粉色");
+  }
+
   const renameMatch = text.match(
     /(?:改名为|重命名为|标题改成|标题改为)\s*[「"']?([^」"'\s，,。]{1,14})[」"']?/,
   );

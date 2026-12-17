@@ -350,7 +350,14 @@ export function Step4PlayAndEdit() {
                               <ArrowRight size={14} />
                             </>
                           )}
-                          <b>
+                          <b className="inline-flex items-center gap-1.5">
+                            {/^#[a-f0-9]{6}$/i.test(d.after) && (
+                              <span
+                                className="inline-block h-3 w-3 rounded-full border border-black/15 shrink-0"
+                                style={{ backgroundColor: d.after }}
+                                aria-hidden="true"
+                              />
+                            )}
                             {d.after}
                             {d.path === "config.maxIcons"
                               ? sample?.displayType === "hearts"

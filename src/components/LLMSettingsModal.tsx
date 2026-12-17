@@ -266,20 +266,41 @@ export function LLMSettingsModal() {
                       key={opt.id}
                       type="button"
                       onClick={() =>
-                        setDraft((d) => ({
-                          ...d,
-                          provider: opt.id,
-                          apiKey: d.provider === opt.id ? d.apiKey : "",
-                          baseUrl:
-                            opt.id === "anthropic" &&
-                            d.baseUrl.includes("openai.com")
-                              ? "https://api.anthropic.com"
-                              : opt.id === "openai" &&
-                                  d.baseUrl.includes("anthropic.com")
-                                ? "https://api.openai.com/v1"
-                                : d.baseUrl,
-                          demoMode: false,
-                        }))
+                        setDraft((d) => {
+                          const switching = d.provider !== opt.id;
+                          const matchedPreset = PRESETS.find(
+                            (p) =>
+                              p.baseUrl === d.baseUrl.replace(/\/+$/, ""),
+                          );
+                          const targetPreset =
+                            opt.id === "anthropic"
+                              ? PRESETS.find((p) => p.provider === "anthropic")
+                              : PRESETS.find(
+                                  (p) =>
+                                    p.baseUrl === "https://api.openai.com/v1",
+                                );
+                          const shouldSwitchPreset =
+                            switching &&
+                            Boolean(targetPreset) &&
+                            ((Boolean(matchedPreset) &&
+                              matchedPreset!.provider !== opt.id) ||
+                              (opt.id === "anthropic" &&
+                                d.baseUrl.includes("openai.com")) ||
+                              (opt.id === "openai" &&
+                                d.baseUrl.includes("anthropic.com")));
+                          return {
+                            ...d,
+                            provider: opt.id,
+                            apiKey: switching ? "" : d.apiKey,
+                            baseUrl: shouldSwitchPreset
+                              ? targetPreset!.baseUrl
+                              : d.baseUrl,
+                            model: shouldSwitchPreset
+                              ? targetPreset!.hintModel
+                              : d.model,
+                            demoMode: false,
+                          };
+                        })
                       }
                       className={[
                         "rounded-md px-3 py-2 text-left transition-all",
@@ -341,7 +362,7 @@ export function LLMSettingsModal() {
                       demoMode: false,
                     })
                   }
-                  placeholder="https://api.openai.com/v1"
+                  placeholder="https://api.openai.com/v1 或自定义中转站地址"
                   className="w-full rounded-md border border-studio-border bg-studio-pure px-3 py-2 text-xs font-mono text-studio-ink placeholder:text-studio-inkFaint/70 focus:border-studio-ink focus:outline-none focus:ring-2 focus:ring-studio-ink/10"
                 />
               </div>
@@ -523,9 +544,7 @@ export function LLMSettingsModal() {
               <ShieldCheck className="h-4 w-4 shrink-0 text-studio-ok" />
               <span>
                 连接模型时，API Key
-                通过本站转发给所选服务。生成内容时还会发送相关角色资料和对话。
-                {process.env.NODE_ENV === "production" &&
-                  " 演示站仅支持常用接口和站点已启用的地址。"}
+                通过本站转发给所选服务。生成内容时还会发送相关角色资料和对话，支持常用接口及自定义公网中转站地址。
               </span>
             </div>
           </div>

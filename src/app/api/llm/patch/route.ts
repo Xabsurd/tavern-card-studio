@@ -9,6 +9,7 @@ import type {
 } from "@/types/work";
 import { ANTI_AI_SLOP_DESIGN_SKILL_PROMPT } from "@/lib/agent/design-skills";
 import { callUserLLM, extractJsonFromLLMText } from "@/lib/agent/llm-proxy";
+import { normalizePatchOperation } from "@/lib/core/patch-engine";
 
 interface PatchRequestBody {
   config: LLMConfig;
@@ -53,10 +54,27 @@ export async function POST(req: Request) {
 }
 
 规则约束：
-1. 若用户已锁定 selectedWidgetId（或明确提到某个状态组件如“把好感度换成心形，满10颗”“把持有物品改成两列”），必须输出 layer="panel" 且 targetWidgetId 为该组件 id，changes 仅包含该组件需要变更的字段（如 {"displayType":"hearts","config":{"maxIcons":10}} 或 {"config":{"columns":2}}）。
+1. 若用户已锁定 selectedWidgetId（或明确提到某个状态组件如“把好感度换成心形，满10颗”“改为进度条，颜色为黄色”“把持有物品改成两列”），必须输出 layer="panel" 且 targetWidgetId 为该组件的精确 id（来自 widgets.id）。
+   单个组件 changes 仅允许以下字段：
+   - title (string), displayType (string), slot ("top-bar" | "sidebar" | "drawer"), visible (boolean), order (number)
+   - config 对象，仅允许以下字段：
+     - accentOverride: 单个组件的颜色，必须是 6 位十六进制颜色，例如 "#EAB308"（黄色）、"#DC2626"（红色）、"#2563EB"（蓝色）！绝不要输出 config.color 或 config.barColor！
+     - maxIcons: 整数（心形 3-12，电池 3-10）
+     - showNumericValue: boolean
+     - columns: 1 | 2 | 3
+     - emphasis: "normal" | "highlight" | "subtle"
+     - icon: string
+   示例（改进度条并改黄色）：{"displayType":"progress-bar","config":{"accentOverride":"#EAB308"}}
 2. 合法 displayType 仅限：progress-bar | hearts | battery | number-badge | tag | boolean-pill | inventory-grid | timeline | stat-card。
-3. 若用户调整全局背景色/暗一点/强调色/字体/圆角/纹理，输出 layer="skin"，changes 仅包含对应 palette / typography / shape / decoration / motion 增量，并严格确保 WCAG AA+ 文字可读性（如调暗背景时同步调浅 textPrimary/textSecondary 与 surfaceBg/border！）。
-4. 若用户调整面板左右位置/宽度/紧凑度/对话卡片样式，输出 layer="panel"（不填 targetWidgetId），changes 包含 layout 或 chatChrome 增量。`;
+3. 仅当未锁定单个组件且用户调整全局背景色/暗一点/强调色/字体/圆角/纹理时，输出 layer="skin"，changes 仅包含以下字段增量（所有颜色必须为 #RRGGBB 6 位十六进制，且调暗背景时同步调浅 textPrimary/textSecondary 与 surfaceBg/border 保证 WCAG AA+ 可读性）：
+   - palette: canvasBg | surfaceBg | elevatedBg | border | textPrimary | textSecondary | accent | accentSoft | positive | warning | danger
+   - typography: displayFont | bodyFont | monoFont | baseSizePx
+   - shape: cardRadius | pillRadius | borderWidth
+   - decoration: pattern ("none"|"parchment-grain"|"crt-scanline"|"ink-wash"|"halftone-dots"|"grid-tech") | shadowStyle ("soft"|"crisp"|"glow"|"flat") | headerOrnament ("none"|"gold-rule"|"cyber-brackets"|"seal-stamp"|"tape-strip")
+   - motion: valueTransitionMs | highlightFlash
+4. 若未锁定单个组件且用户调整面板左右位置/宽度/紧凑度/对话卡片样式，输出 layer="panel"（不填 targetWidgetId），changes 仅包含：
+   - layout: desktopMode ("left-panel"|"right-panel"|"top-hud") | mobileMode ("collapsible-top-bar"|"bottom-sheet-drawer") | panelWidth (number) | density ("compact"|"comfortable"|"spacious")
+   - chatChrome: messageStyle ("novel-card"|"bubble"|"terminal-log") | showAvatar | showTurnCounter | showQuickHints`;
 
     const userPrompt = `当前锁定目标组件 ID：${body.selectedWidgetId || "未锁定（请按语义自动判断）"}
 现有组件列表：
@@ -98,20 +116,25 @@ ${JSON.stringify({
       );
     }
 
-    // Safety guard: if user explicitly locked a widget AND operation is panel without targetWidgetId, bind it
+    const normalizedOperation = normalizePatchOperation(parsed.operation, {
+      panelLayer: body.panelLayer,
+      stateDefinitions: body.stateDefinitions,
+      selectedWidgetId: body.selectedWidgetId,
+    });
+
     if (
-      body.selectedWidgetId &&
-      parsed.operation.layer === "panel" &&
-      !parsed.operation.targetWidgetId &&
-      !parsed.operation.changes.layout &&
-      !parsed.operation.changes.chatChrome
+      !normalizedOperation.changes ||
+      Object.keys(normalizedOperation.changes).length === 0
     ) {
-      parsed.operation.targetWidgetId = body.selectedWidgetId;
+      return NextResponse.json(
+        { error: "模型未返回有效的局部修改提案，请换种方式描述重试。" },
+        { status: 502 },
+      );
     }
 
     return NextResponse.json({
       summary: parsed.summary || body.instruction.slice(0, 30),
-      operation: parsed.operation,
+      operation: normalizedOperation,
     });
   } catch (err) {
     return NextResponse.json(

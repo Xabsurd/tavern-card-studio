@@ -4,8 +4,11 @@ import {
   applyConfirmedPatch,
   buildPatchProposal,
   createInitialVersionSnapshot,
+  normalizeHexColor,
+  normalizePatchOperation,
   rollbackToVersionSnapshot,
 } from "@/lib/core/patch-engine";
+import { buildHeuristicPatchOperation } from "@/lib/agent/heuristics";
 import { buildPanelStructureFromState, DESIGN_ARCHETYPES } from "@/lib/agent/design-skills";
 import type { StateProposalItem, StyleDirectionOption } from "@/types/work";
 
@@ -174,5 +177,75 @@ describe("patch-engine: Zero-side-effect atomic patching & rollback", () => {
     expect(restored.nextStateLayer.runtime.turn).toBe(2);
     expect(restored.nextStateLayer.runtime.values.affection).toBe(60);
     expect(restored.nextStateLayer.runtime.values.inventory).toContain("古铜钥匙");
+  });
+
+  it("normalizes LLM widget color aliases, short/named colors, stateKey targets, and locked skin redirections", () => {
+    const { stateLayer, panelLayer, skinLayer } = createTestFixture();
+
+    expect(normalizeHexColor("#fc0")).toBe("#FFCC00");
+    expect(normalizeHexColor("rgb(234, 179, 8)")).toBe("#EAB308");
+    expect(normalizeHexColor("yellow")).toBe("#EAB308");
+    expect(normalizeHexColor("黄色")).toBe("#EAB308");
+
+    // Typical LLM output for "改为进度条，颜色为黄色" using alias keys & stateKey as targetWidgetId
+    const proposal = buildPatchProposal({
+      instruction: "改为进度条，颜色为黄色",
+      summary: "将好感度改为黄色进度条",
+      operation: {
+        layer: "panel",
+        targetWidgetId: "affection",
+        changes: {
+          displayType: "progress",
+          config: {
+            barColor: "yellow",
+            unusedExtra: "ignored",
+          },
+        },
+      },
+      stateLayer,
+      panelLayer,
+      skinLayer,
+    });
+
+    expect(proposal.targetWidgetId).toBe("w_affection");
+    expect(proposal.operation.changes).toEqual({
+      displayType: "progress-bar",
+      config: { accentOverride: "#EAB308" },
+    });
+
+    // If user locked a widget and LLM returned layer="skin" for a color change, redirect to the widget
+    const redirected = normalizePatchOperation(
+      {
+        layer: "skin",
+        changes: { palette: { accent: "#FACC15" } },
+      },
+      {
+        panelLayer,
+        stateDefinitions: stateLayer.state.definitions,
+        selectedWidgetId: "w_hp",
+      },
+    );
+    expect(redirected).toEqual({
+      layer: "panel",
+      targetWidgetId: "w_hp",
+      changes: { config: { accentOverride: "#FACC15" } },
+    });
+
+    // Heuristic mode also handles "改为进度条，颜色为黄色"
+    const heuristic = buildHeuristicPatchOperation({
+      instruction: "改为进度条，颜色为黄色",
+      selectedWidgetId: "w_hp",
+      panelLayer,
+      skinLayer,
+      stateLayer,
+    });
+    expect(heuristic.operation).toEqual({
+      layer: "panel",
+      targetWidgetId: "w_hp",
+      changes: {
+        displayType: "progress-bar",
+        config: { accentOverride: "#EAB308" },
+      },
+    });
   });
 });

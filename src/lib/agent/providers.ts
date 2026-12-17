@@ -40,6 +40,6 @@ export const PRESETS: Array<{
     label: "Anthropic Claude",
     provider: "anthropic",
     baseUrl: "https://api.anthropic.com",
-    hintModel: "claude-3-5-sonnet-latest",
+    hintModel: "claude-sonnet-4-6",
   },
 ];

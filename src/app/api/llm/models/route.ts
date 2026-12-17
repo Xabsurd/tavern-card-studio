@@ -47,7 +47,7 @@ export async function POST(req: Request) {
     const normalizedBase = modelBase(rawBaseUrl);
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 20000);
+    const timer = setTimeout(() => controller.abort(), 120000);
 
     try {
       let models: FetchedModelItem[] = [];
@@ -57,34 +57,74 @@ export async function POST(req: Request) {
           ? `${normalizedBase}/models`
           : `${normalizedBase}/v1/models`;
 
-        const res = await modelFetch(endpoint, {
-          method: "GET",
-          headers: {
-            "x-api-key": apiKey,
-            "anthropic-version": "2023-06-01",
-          },
-          signal: controller.signal,
-        });
+        let res: Response | null = null;
+        let netErr: Error | null = null;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            res = await modelFetch(endpoint, {
+              method: "GET",
+              headers: {
+                "x-api-key": apiKey,
+                "anthropic-version": "2023-06-01",
+              },
+              signal: controller.signal,
+            });
+            netErr = null;
+            break;
+          } catch (e) {
+            if (e instanceof Error && e.name === "AbortError") throw e;
+            netErr = new Error("模型服务暂时无法连接。");
+            if (attempt === 0) await new Promise((r) => setTimeout(r, 450));
+          }
+        }
+        if (netErr || !res) {
+          throw netErr ?? new Error("模型服务暂时无法连接。");
+        }
 
-        if (!res.ok) {
-          // Some Anthropic relays expose OpenAI-style /models with Bearer auth
-          const fallbackRes = await modelFetch(`${normalizedBase}/models`, {
-            method: "GET",
-            headers: {
-              Authorization: `Bearer ${apiKey}`,
-            },
-            signal: controller.signal,
-          }).catch(() => null);
+        const primaryData = res.ok
+          ? ((await res.json().catch(() => null)) as Record<
+              string,
+              unknown
+            > | null)
+          : null;
 
-          if (!fallbackRes || !fallbackRes.ok) {
-            throw providerError(res.status);
+        if (!res.ok || !primaryData || typeof primaryData !== "object") {
+          const isOfficialAnthropic = normalizedBase.startsWith(
+            "https://api.anthropic.com",
+          );
+          let fallbackData: Record<string, unknown> | null = null;
+          if (!isOfficialAnthropic) {
+            // Some Anthropic relays (e.g. One-API / New-API) expose /v1/models or /models with Bearer auth
+            const fallbackUrls = Array.from(
+              new Set([endpoint, `${normalizedBase}/models`]),
+            );
+            for (const fbUrl of fallbackUrls) {
+              const fallbackRes = await modelFetch(fbUrl, {
+                method: "GET",
+                headers: {
+                  Authorization: `Bearer ${apiKey}`,
+                },
+                signal: controller.signal,
+              }).catch(() => null);
+              if (fallbackRes && fallbackRes.ok) {
+                const parsed = (await fallbackRes
+                  .json()
+                  .catch(() => null)) as Record<string, unknown> | null;
+                if (parsed && typeof parsed === "object") {
+                  fallbackData = parsed;
+                  break;
+                }
+              }
+            }
           }
 
-          const fbData = (await fallbackRes.json()) as Record<string, unknown>;
-          models = parseModelArray(fbData);
+          if (!fallbackData) {
+            throw providerError(res.ok ? 502 : res.status);
+          }
+
+          models = parseModelArray(fallbackData);
         } else {
-          const data = (await res.json()) as Record<string, unknown>;
-          models = parseModelArray(data);
+          models = parseModelArray(primaryData);
         }
       } else {
         // OpenAI-compatible: try `${normalizedBase}/models`, fallback to `${normalizedBase}/v1/models` if /v1 was omitted
@@ -114,10 +154,16 @@ export async function POST(req: Request) {
           }
 
           if (res && res.ok) {
-            const data = (await res.json()) as Record<string, unknown>;
-            models = parseModelArray(data);
-            lastError = null;
-            break;
+            const data = (await res.json().catch(() => null)) as Record<
+              string,
+              unknown
+            > | null;
+            if (data && typeof data === "object") {
+              models = parseModelArray(data);
+              lastError = null;
+              break;
+            }
+            lastError = providerError(502);
           } else if (res) {
             lastError = providerError(res.status);
           }
@@ -146,7 +192,7 @@ export async function POST(req: Request) {
           )
             return 3;
           if (
-            /gpt-4o|gpt-4\.1|gpt-5|claude-3|claude-4|claude-sonnet|deepseek-chat|deepseek-r1|gemini-2|gemini-3|qwen/.test(
+            /gpt-4o|gpt-4\.1|gpt-5|claude-(?:3|4|5|sonnet|haiku|opus|fable)|deepseek-chat|deepseek-r1|gemini-2|gemini-3|qwen/.test(
               l,
             )
           )

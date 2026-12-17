@@ -25,7 +25,7 @@ export async function POST(req: Request) {
       ],
       temperature: 0,
       maxTokens: body.config.provider === "anthropic" ? 1024 : 256,
-      timeoutMs: 25000,
+      timeoutMs: 120000,
     });
 
     if (!res.content.trim()) {

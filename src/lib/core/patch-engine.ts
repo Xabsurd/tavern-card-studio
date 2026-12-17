@@ -14,6 +14,440 @@ function deepClone<T>(obj: T): T {
   return JSON.parse(JSON.stringify(obj)) as T;
 }
 
+const NAMED_HEX_COLORS: Record<string, string> = {
+  yellow: "#EAB308",
+  gold: "#EAB308",
+  amber: "#D97706",
+  lemon: "#FACC15",
+  red: "#DC2626",
+  crimson: "#B91C1C",
+  scarlet: "#DC2626",
+  orange: "#EA580C",
+  green: "#16A34A",
+  emerald: "#10B981",
+  lime: "#65A30D",
+  teal: "#0D9488",
+  cyan: "#0891B2",
+  aqua: "#06B6D4",
+  blue: "#2563EB",
+  sky: "#0284C7",
+  navy: "#1D4ED8",
+  indigo: "#4F46E5",
+  purple: "#9333EA",
+  violet: "#7C3AED",
+  magenta: "#C026D3",
+  pink: "#DB2777",
+  rose: "#E11D48",
+  white: "#F8FAFC",
+  black: "#111827",
+  gray: "#6B7280",
+  grey: "#6B7280",
+  silver: "#9CA3AF",
+  brown: "#92400E",
+  黄色: "#EAB308",
+  金黄: "#EAB308",
+  金色: "#D97706",
+  明黄: "#FACC15",
+  淡黄: "#FDE047",
+  琥珀色: "#D97706",
+  红色: "#DC2626",
+  朱红: "#B91C1C",
+  深红: "#991B1B",
+  橙色: "#EA580C",
+  橘色: "#EA580C",
+  绿色: "#16A34A",
+  翠绿: "#10B981",
+  青色: "#0D9488",
+  蓝色: "#2563EB",
+  天蓝: "#0284C7",
+  深蓝: "#1D4ED8",
+  靛蓝: "#4F46E5",
+  紫色: "#9333EA",
+  粉色: "#DB2777",
+  玫红: "#E11D48",
+  白色: "#F8FAFC",
+  黑色: "#111827",
+  灰色: "#6B7280",
+  棕色: "#92400E",
+};
+
+export function normalizeHexColor(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const s = raw.trim();
+  if (!s) return null;
+
+  if (/^#[a-f0-9]{6}$/i.test(s)) return s.toUpperCase();
+  if (/^#[a-f0-9]{3}$/i.test(s)) {
+    const [, r, g, b] = s;
+    return `#${r}${r}${g}${g}${b}${b}`.toUpperCase();
+  }
+  if (/^#[a-f0-9]{8}$/i.test(s)) {
+    return s.slice(0, 7).toUpperCase();
+  }
+  const rgb = s.match(
+    /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*[\d.]+)?\s*\)$/i,
+  );
+  if (rgb) {
+    const parts = [rgb[1], rgb[2], rgb[3]].map((n) =>
+      Math.min(255, Math.max(0, Number(n)))
+        .toString(16)
+        .padStart(2, "0"),
+    );
+    return `#${parts.join("")}`.toUpperCase();
+  }
+
+  const lower = s.toLowerCase();
+  if (Object.hasOwn(NAMED_HEX_COLORS, lower)) return NAMED_HEX_COLORS[lower];
+  if (Object.hasOwn(NAMED_HEX_COLORS, s)) return NAMED_HEX_COLORS[s];
+  for (const [k, hex] of Object.entries(NAMED_HEX_COLORS)) {
+    if (k.length >= 2 && (lower === k || s.includes(k))) return hex;
+  }
+  return null;
+}
+
+const VALID_DISPLAY_TYPES = new Set([
+  "progress-bar",
+  "hearts",
+  "battery",
+  "number-badge",
+  "tag",
+  "boolean-pill",
+  "inventory-grid",
+  "timeline",
+  "stat-card",
+]);
+
+const DISPLAY_TYPE_ALIASES: Record<string, string> = {
+  progress: "progress-bar",
+  progressbar: "progress-bar",
+  progress_bar: "progress-bar",
+  bar: "progress-bar",
+  进度条: "progress-bar",
+  heart: "hearts",
+  心形: "hearts",
+  batteries: "battery",
+  电池: "battery",
+  电池格: "battery",
+  badge: "number-badge",
+  number: "number-badge",
+  number_badge: "number-badge",
+  pill: "boolean-pill",
+  boolean: "boolean-pill",
+  boolean_pill: "boolean-pill",
+  grid: "inventory-grid",
+  inventory: "inventory-grid",
+  inventory_grid: "inventory-grid",
+  card: "stat-card",
+  stat_card: "stat-card",
+};
+
+const COLOR_ALIAS_KEYS = new Set([
+  "accentOverride",
+  "color",
+  "barColor",
+  "fillColor",
+  "progressColor",
+  "accentColor",
+  "accent",
+  "themeColor",
+  "primaryColor",
+  "foreground",
+  "stroke",
+  "tint",
+]);
+
+const WIDGET_CONFIG_KEYS = new Set([
+  "maxIcons",
+  "showNumericValue",
+  "columns",
+  "emphasis",
+  "accentOverride",
+  "icon",
+]);
+
+const LAYOUT_KEYS = new Set([
+  "desktopMode",
+  "mobileMode",
+  "panelWidth",
+  "density",
+]);
+
+const CHAT_CHROME_KEYS = new Set([
+  "messageStyle",
+  "showAvatar",
+  "showTurnCounter",
+  "showQuickHints",
+]);
+
+function coerceNumber(raw: unknown): number | null {
+  if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+  if (typeof raw === "string") {
+    const m = raw.trim().match(/^-?\d+(?:\.\d+)?/);
+    if (m) {
+      const n = Number(m[0]);
+      if (Number.isFinite(n)) return n;
+    }
+  }
+  return null;
+}
+
+function normalizeDisplayType(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const s = raw.trim().toLowerCase();
+  if (VALID_DISPLAY_TYPES.has(s)) return s;
+  if (Object.hasOwn(DISPLAY_TYPE_ALIASES, s)) return DISPLAY_TYPE_ALIASES[s];
+  if (Object.hasOwn(DISPLAY_TYPE_ALIASES, raw.trim()))
+    return DISPLAY_TYPE_ALIASES[raw.trim()];
+  return null;
+}
+
+export function normalizePatchOperation(
+  rawOperation: PatchOperation,
+  context: {
+    panelLayer: PanelStructureLayer;
+    stateDefinitions?: Record<string, Schema08StateDefinition>;
+    selectedWidgetId?: string;
+  },
+): PatchOperation {
+  const op: PatchOperation = deepClone(rawOperation);
+  if (!op.changes || typeof op.changes !== "object" || Array.isArray(op.changes)) {
+    return op;
+  }
+
+  const resolveWidgetId = (candidate?: string): string | undefined => {
+    if (!candidate) return undefined;
+    const exact = context.panelLayer.widgets.find((w) => w.id === candidate);
+    if (exact) return exact.id;
+    const byKeyOrTitle = context.panelLayer.widgets.find(
+      (w) => w.stateKey === candidate || w.title === candidate,
+    );
+    return byKeyOrTitle?.id ?? candidate;
+  };
+
+  if (op.targetWidgetId) {
+    op.targetWidgetId = resolveWidgetId(op.targetWidgetId);
+  }
+
+  // If the user explicitly locked a widget, redirect accidental skin/palette color patches to that widget.
+  if (context.selectedWidgetId) {
+    const lockedId = resolveWidgetId(context.selectedWidgetId);
+    if (op.layer === "skin") {
+      const palette =
+        op.changes.palette &&
+        typeof op.changes.palette === "object" &&
+        !Array.isArray(op.changes.palette)
+          ? (op.changes.palette as Record<string, unknown>)
+          : undefined;
+      const candidateColor =
+        palette?.accent ??
+        palette?.warning ??
+        palette?.positive ??
+        palette?.danger ??
+        op.changes.accent ??
+        op.changes.color;
+      const hex = normalizeHexColor(candidateColor);
+      if (hex) {
+        const dt = normalizeDisplayType(op.changes.displayType);
+        op.layer = "panel";
+        op.targetWidgetId = lockedId;
+        op.changes = {
+          ...(dt ? { displayType: dt } : {}),
+          config: { accentOverride: hex },
+        };
+      }
+    } else if (
+      op.layer === "panel" &&
+      !op.targetWidgetId &&
+      !op.changes.layout &&
+      !op.changes.chatChrome
+    ) {
+      op.targetWidgetId = lockedId;
+    }
+  }
+
+  if (op.layer === "panel" && op.targetWidgetId) {
+    const nextChanges: Record<string, unknown> = {};
+    const nextConfig: Record<string, unknown> = {};
+
+    const absorbConfigEntry = (k: string, v: unknown) => {
+      if (v === undefined || v === null) return;
+      if (COLOR_ALIAS_KEYS.has(k)) {
+        const hex = normalizeHexColor(v);
+        if (hex) nextConfig.accentOverride = hex;
+        return;
+      }
+      if (k === "maxIcons") {
+        const n = coerceNumber(v);
+        if (n !== null) nextConfig.maxIcons = Math.min(Math.max(Math.round(n), 3), 12);
+        return;
+      }
+      if (k === "columns") {
+        const n = coerceNumber(v);
+        if (n !== null) nextConfig.columns = Math.min(Math.max(Math.round(n), 1), 3);
+        return;
+      }
+      if (k === "showNumericValue") {
+        if (typeof v === "boolean") nextConfig.showNumericValue = v;
+        else if (v === "true" || v === "false") nextConfig.showNumericValue = v === "true";
+        return;
+      }
+      if (k === "emphasis" && typeof v === "string") {
+        const e = v.trim().toLowerCase();
+        if (["normal", "highlight", "subtle"].includes(e)) nextConfig.emphasis = e;
+        else if (["highlighted", "strong", "bold", "high"].includes(e))
+          nextConfig.emphasis = "highlight";
+        else if (["muted", "dim", "low", "soft"].includes(e))
+          nextConfig.emphasis = "subtle";
+        else if (["default", "medium"].includes(e)) nextConfig.emphasis = "normal";
+        return;
+      }
+      if (k === "icon" && typeof v === "string" && v.trim()) {
+        nextConfig.icon = v.trim();
+      }
+    };
+
+    for (const [k, v] of Object.entries(op.changes)) {
+      if (v === undefined || v === null) continue;
+      if (k === "id" || k === "stateKey" || k === "designedDisplay") continue;
+      if (k === "config" && typeof v === "object" && !Array.isArray(v)) {
+        for (const [ck, cv] of Object.entries(v as Record<string, unknown>)) {
+          absorbConfigEntry(ck, cv);
+        }
+        continue;
+      }
+      if (WIDGET_CONFIG_KEYS.has(k) || COLOR_ALIAS_KEYS.has(k)) {
+        absorbConfigEntry(k, v);
+        continue;
+      }
+      if (k === "displayType") {
+        const dt = normalizeDisplayType(v);
+        nextChanges.displayType = dt ?? v;
+        continue;
+      }
+      if (k === "slot" && typeof v === "string") {
+        const sl = v.trim().toLowerCase();
+        nextChanges.slot =
+          sl === "top" || sl === "topbar" || sl === "header"
+            ? "top-bar"
+            : sl === "side"
+              ? "sidebar"
+              : sl;
+        continue;
+      }
+      if (k === "visible") {
+        if (typeof v === "boolean") nextChanges.visible = v;
+        else if (v === "true" || v === "false") nextChanges.visible = v === "true";
+        continue;
+      }
+      if (k === "order") {
+        const n = coerceNumber(v);
+        if (n !== null) nextChanges.order = Math.round(n);
+        continue;
+      }
+      if (k === "title" && typeof v === "string") {
+        nextChanges.title = v.trim();
+      }
+    }
+
+    if (Object.keys(nextConfig).length > 0) {
+      nextChanges.config = nextConfig;
+    }
+    if (Object.keys(nextChanges).length > 0) {
+      op.changes = nextChanges;
+    }
+    return op;
+  }
+
+  if (op.layer === "panel" && !op.targetWidgetId) {
+    const nextChanges: Record<string, unknown> = {};
+    const layoutObj: Record<string, unknown> = {};
+    const chromeObj: Record<string, unknown> = {};
+
+    const absorbLayout = (k: string, v: unknown) => {
+      if (v === undefined || v === null || !LAYOUT_KEYS.has(k)) return;
+      if (k === "panelWidth") {
+        const n = coerceNumber(v);
+        if (n !== null) layoutObj.panelWidth = Math.min(Math.max(Math.round(n), 220), 440);
+      } else if (typeof v === "string") {
+        layoutObj[k] = v.trim();
+      }
+    };
+    const absorbChrome = (k: string, v: unknown) => {
+      if (v === undefined || v === null || !CHAT_CHROME_KEYS.has(k)) return;
+      if (k === "messageStyle" && typeof v === "string") {
+        chromeObj.messageStyle = v.trim();
+      } else if (typeof v === "boolean") {
+        chromeObj[k] = v;
+      }
+    };
+
+    for (const [k, v] of Object.entries(op.changes)) {
+      if (k === "layout" && v && typeof v === "object" && !Array.isArray(v)) {
+        for (const [lk, lv] of Object.entries(v as Record<string, unknown>))
+          absorbLayout(lk, lv);
+      } else if (
+        k === "chatChrome" &&
+        v &&
+        typeof v === "object" &&
+        !Array.isArray(v)
+      ) {
+        for (const [ck, cv] of Object.entries(v as Record<string, unknown>))
+          absorbChrome(ck, cv);
+      } else if (LAYOUT_KEYS.has(k)) {
+        absorbLayout(k, v);
+      } else if (CHAT_CHROME_KEYS.has(k)) {
+        absorbChrome(k, v);
+      }
+    }
+    if (Object.keys(layoutObj).length > 0) nextChanges.layout = layoutObj;
+    if (Object.keys(chromeObj).length > 0) nextChanges.chatChrome = chromeObj;
+    if (Object.keys(nextChanges).length > 0) op.changes = nextChanges;
+    return op;
+  }
+
+  if (op.layer === "skin") {
+    const nextChanges: Record<string, unknown> = {};
+    for (const [group, val] of Object.entries(op.changes)) {
+      if (!val || typeof val !== "object" || Array.isArray(val)) continue;
+      if (!["palette", "typography", "shape", "decoration", "motion"].includes(group))
+        continue;
+      const cleanGroup: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+        if (v === undefined || v === null) continue;
+        const path = `${group}.${k}`;
+        if (!Object.hasOwn(FIELD_LABELS, path)) continue;
+        if (group === "palette") {
+          const hex = normalizeHexColor(v);
+          if (hex) cleanGroup[k] = hex;
+        } else if (path === "typography.baseSizePx" || path === "motion.valueTransitionMs") {
+          const n = coerceNumber(v);
+          if (n !== null) cleanGroup[k] = Math.round(n);
+        } else if (group === "shape") {
+          cleanGroup[k] = typeof v === "number" ? `${v}px` : String(v).trim();
+        } else if (path === "motion.highlightFlash") {
+          if (typeof v === "boolean") cleanGroup[k] = v;
+        } else if (typeof v === "string") {
+          cleanGroup[k] = v.trim();
+        }
+      }
+      if (Object.keys(cleanGroup).length > 0) nextChanges[group] = cleanGroup;
+    }
+    if (Object.keys(nextChanges).length > 0) op.changes = nextChanges;
+    return op;
+  }
+
+  if (op.layer === "state-definition" && op.targetStateKey && context.stateDefinitions) {
+    if (!Object.hasOwn(context.stateDefinitions, op.targetStateKey)) {
+      const matched = Object.entries(context.stateDefinitions).find(
+        ([, def]) => def.label === op.targetStateKey,
+      );
+      if (matched) op.targetStateKey = matched[0];
+    }
+  }
+
+  return op;
+}
+
 const FIELD_LABELS: Record<string, string> = {
   title: "组件标题",
   displayType: "展示形式",
@@ -190,8 +624,11 @@ export function buildPatchProposal(params: {
   panelLayer: PanelStructureLayer;
   skinLayer: SkinLayer;
 }): PatchProposal {
-  const { instruction, summary, operation, stateLayer, panelLayer, skinLayer } =
-    params;
+  const { instruction, summary, stateLayer, panelLayer, skinLayer } = params;
+  const operation = normalizePatchOperation(params.operation, {
+    panelLayer,
+    stateDefinitions: stateLayer.state.definitions,
+  });
   const totalWidgets = panelLayer.widgets.length;
   const fields =
     operation.layer === "panel"
